@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Database Table Manager</title>
+
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #f4f7f6;
+      margin: 0;
+      color: #333;
+    }
+
+    header {
+      background: #ffffff;
+      border-bottom: 1px solid #e5e7eb;
+      padding: 16px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: 1.2rem;
+      color: #1f2937;
+    }
+
+    nav a, nav button {
+      margin-left: 12px;
+      text-decoration: none;
+      background: none;
+      border: none;
+      color: #2563eb;
+      cursor: pointer;
+      font-weight: 500;
+    }
+
+    nav a:hover, nav button:hover {
+      text-decoration: underline;
+    }
+
+    .user-badge {
+      background: #e0e7ff;
+      color: #3730a3;
+      padding: 6px 10px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 500;
+    }
+
+    main {
+      max-width: 900px;
+      margin: 40px auto;
+      padding: 0 20px;
+    }
+
+    .table-container {
+      background: white;
+      padding: 20px;
+      border-radius: 10px;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.06);
+      margin-bottom: 30px;
+    }
+
+    h2 {
+      margin: 0 0 12px;
+      font-size: 1.1rem;
+      border-bottom: 2px solid #3b82f6;
+      padding-bottom: 8px;
+    }
+
+    h2 a {
+      color: #2563eb;
+      text-decoration: none;
+    }
+
+    h2 a:hover {
+      text-decoration: underline;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 12px;
+    }
+
+    th, td {
+      padding: 12px;
+      border-bottom: 1px solid #eee;
+      text-align: left;
+    }
+
+    th {
+      background: #f9fafb;
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: .05em;
+      color: #6b7280;
+    }
+
+    tr:hover {
+      background: #fdfdfd;
+    }
+
+    .badge {
+      font-size: 0.75rem;
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: #e5e7eb;
+      font-family: monospace;
+    }
+
+    .nullable-yes { color: #16a34a; }
+    .nullable-no  { color: #dc2626; }
+
+    .error-box {
+      background: #fee2e2;
+      border: 1px solid #ef4444;
+      color: #b91c1c;
+      padding: 15px;
+      border-radius: 8px;
+      margin-bottom: 20px;
+      display: none;
+    }
+
+    .loading {
+      text-align: center;
+      color: #6b7280;
+      font-style: italic;
+      margin-top: 60px;
+    }
+
+    .empty {
+      text-align: center;
+      color: #6b7280;
+      font-style: italic;
+      padding: 40px 0;
+    }
+  </style>
+</head>
+
+<body>
+<header>
+  <h1>Database Table Manager</h1>
+
+  <nav>
+    <span id="user" class="user-badge"></span>
+    <a href="table_create.html">Add table</a>
+    <button id="logout">Logout</button>
+  </nav>
+</header>
+
+<main>
+  <div id="error" class="error-box"></div>
+  <div id="loading" class="loading">Fetching database schema…</div>
+  <div id="tables-root"></div>
+</main>
+
+<script>
+const API_URL = "https://db-table-manager.onrender.com/tables";
+const TOKEN = localStorage.getItem("token");
+const USER  = localStorage.getItem("user");
+
+if (!TOKEN || !USER) {
+  window.location.href = "auth.html";
+}
+
+document.getElementById("user").textContent = USER;
+
+document.getElementById("logout").onclick = () => {
+  localStorage.clear();
+  window.location.href = "auth.html";
+};
+
+async function init() {
+  const loader = document.getElementById("loading");
+  const errorBox = document.getElementById("error");
+
+  try {
+    const res = await fetch(API_URL, {
+      headers: {
+        Authorization: `Bearer ${TOKEN}`
+      }
+    });
+
+    if (res.status === 401) {
+      localStorage.clear();
+      window.location.href = "auth.html";
+      return;
+    }
+
+    const json = await res.json();
+
+    if (!res.ok || json.error) {
+      if (json.error && json.error === "login failed") {
+          window.location.href = "auth.html";
+      }
+      throw new Error(json.error || "Failed to fetch tables");
+    }
+
+    loader.style.display = "none";
+    renderTables(json.tables);
+
+  } catch (err) {
+    loader.style.display = "none";
+    errorBox.style.display = "block";
+    errorBox.textContent = err.message;
+  }
+}
+
+function renderTables(tables) {
+  const root = document.getElementById("tables-root");
+
+  if (!tables.length) {
+    root.innerHTML = `<div class="empty">No tables found in this database.</div>`;
+    return;
+  }
+
+  tables.forEach(table => {
+    const container = document.createElement("div");
+    container.className = "table-container";
+
+    const heading = document.createElement("h2");
+    heading.innerHTML = `Table: <a href="rows.html?t=${encodeURIComponent(table.name)}">${table.name}</a>`;
+    container.appendChild(heading);
+
+    const tableEl = document.createElement("table");
+    tableEl.innerHTML = `
+      <thead>
+        <tr>
+          <th>Column</th>
+          <th>Type</th>
+          <th>Nullable</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    `;
+
+    const tbody = tableEl.querySelector("tbody");
+
+    table.columns.forEach(col => {
+      const tr = document.createElement("tr");
+
+      tr.innerHTML = `
+        <td><strong>${col.name}</strong></td>
+        <td><span class="badge">${col.data_type}</span></td>
+        <td class="${col.nullable === "YES" ? "nullable-yes" : "nullable-no"}">
+          ${col.nullable === "YES" ? "✓" : "✗"}
+        </td>
+      `;
+
+      tbody.appendChild(tr);
+    });
+
+    container.appendChild(tableEl);
+    root.appendChild(container);
+  });
+}
+
+init();
+</script>
+</body>
+</html>

@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Live Table Viewer</title>
+
+<style>
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    padding: 20px;
+    background: #f4f6f8;
+    color: #333;
+  }
+
+  nav {
+    margin-bottom: 20px;
+  }
+
+  nav a {
+    margin-right: 15px;
+    text-decoration: none;
+    color: #1976d2;
+    font-weight: 500;
+  }
+
+  nav a:hover {
+    text-decoration: underline;
+  }
+
+  .card {
+    background: #fff;
+    padding: 20px;
+    border-radius: 12px;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.08);
+    overflow-x: auto;
+  }
+
+  h2 {
+    margin-top: 0;
+    margin-bottom: 16px;
+    font-size: 1.5rem;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 600px;
+  }
+
+  thead th {
+    position: sticky;
+    top: 0;
+    background: #1976d2;
+    color: white;
+    padding: 12px;
+    text-align: left;
+    text-transform: capitalize;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    z-index: 2;
+  }
+
+  tbody tr {
+    transition: background 0.2s;
+  }
+
+  tbody tr:nth-child(even) {
+    background: #f9f9f9;
+  }
+
+  tbody tr:hover {
+    background: #e3f2fd;
+  }
+
+  td {
+    padding: 12px;
+    border-bottom: 1px solid #eee;
+    white-space: nowrap;
+    cursor: default;
+  }
+
+  td.date-cell {
+    color: #1976d2;
+    font-family: monospace;
+  }
+
+  .center {
+    text-align: center;
+    padding: 24px;
+    color: #777;
+    font-style: italic;
+  }
+
+  .error {
+    color: #d32f2f;
+    background: #ffebee;
+    padding: 12px;
+    border-radius: 8px;
+    margin-bottom: 12px;
+  }
+
+  .loading {
+    color: #555;
+    font-style: italic;
+  }
+
+  .btn {
+    background: #1976d2;
+    color: white;
+    padding: 8px 16px;
+    border-radius: 6px;
+    text-decoration: none;
+    margin-left: 10px;
+    font-size: 0.9rem;
+    transition: background 0.2s;
+  }
+
+  .btn:hover {
+    background: #1565c0;
+  }
+</style>
+</head>
+
+<body>
+<header>
+  <nav>
+    <a id="row-create" href="#">Insert data</a>
+    <a id="delete-table" href="#" class="btn">Delete table</a>
+  </nav>
+</header>
+
+<div class="card">
+  <h2 id="title" class="loading">Loading table data…</h2>
+  <table>
+    <thead>
+      <tr id="header-row"></tr>
+    </thead>
+    <tbody id="body-row"></tbody>
+  </table>
+</div>
+
+<script>
+const API_BASE = "https://db-table-manager.onrender.com";
+
+
+function getTableName() {
+  return new URLSearchParams(window.location.search).get("t");
+}
+
+const TABLE_NAME = getTableName();
+
+document.getElementById("row-create").href = `row_create.html?t=${getTableName()}`;
+
+// Optional: Delete table link
+document.getElementById("delete-table").onclick = async (e) => {
+  e.preventDefault();
+  const tableName = getTableName();
+  if (!tableName) return alert("No table specified.");
+  if (!confirm(`Are you sure you want to delete table "${tableName}"?`)) return;
+  
+  const token = localStorage.getItem("token");
+  try {
+    const res = await fetch(`${API_BASE}/tables/drop/${encodeURIComponent(tableName)}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    const json = await res.json();
+    if (!res.ok || json.error) {
+        if (json.error && json.error === "login failed") {
+          window.location.href = "auth.html";
+        }
+        throw new Error(json.error || "Failed to delete table");
+    }
+    alert(`Table "${tableName}" deleted successfully`);
+    window.location.href = "home.html"; // Redirect after deletion
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+function formatDate(value) {
+  if (typeof value === "string" && !isNaN(Date.parse(value))) {
+    return new Intl.DateTimeFormat("en-GB", {
+      dateStyle: "medium",
+      timeStyle: "short"
+    }).format(new Date(value));
+  }
+  return value;
+}
+function isRealTimestamp(value) {
+  // Must contain date + time + timezone or seconds
+  return (
+    typeof value === "string" &&
+    /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(value)
+  );
+}
+function parsePostgresTimestamp(value) {
+  if (typeof value !== "string") return null;
+
+  // Remove timezone name like "WAT"
+  const cleaned = value.replace(/\s[A-Z]{2,5}$/, "");
+
+  const date = new Date(cleaned);
+  return isNaN(date.getTime()) ? null : date;
+}
+
+
+function showError(message) {
+  const title = document.getElementById("title");
+  title.className = "error";
+  title.textContent = message;
+}
+
+async function fetchTable() {
+  const tableName = getTableName();
+  if (!tableName) {
+    showError("No table name provided. Use ?t=table_name");
+    return;
+  }
+
+  const token = localStorage.getItem("token");
+
+  try {
+    const res = await fetch(`${API_BASE}/tables/show/${encodeURIComponent(tableName)}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+
+    if (res.status === 401) throw new Error("Session expired. Please log in again.");
+    const json = await res.json();
+    if (!res.ok || json.error) throw new Error(json.error || "Failed to fetch table");
+
+    renderTable(json.data);
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
+function renderTable(data) {
+  const title = document.getElementById("title");
+  const headerRow = document.getElementById("header-row");
+  const bodyRow = document.getElementById("body-row");
+
+  title.className = "";
+  title.textContent = `Table: ${data.name}`;
+
+  headerRow.innerHTML = "";
+  bodyRow.innerHTML = "";
+
+  // Render headers
+  data.columns.forEach(col => {
+    const th = document.createElement("th");
+    th.textContent = col;
+    headerRow.appendChild(th);
+  });
+
+  if (!data.rows || data.rows.length === 0) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = data.columns.length;
+    td.className = "center";
+    td.textContent = "No data in this table.";
+    tr.appendChild(td);
+    bodyRow.appendChild(tr);
+    return;
+  }
+
+  
+// Render rows (CORRECT)
+data.rows.forEach(row => {
+  const tr = document.createElement("tr");
+
+  data.columns.forEach(colName => {
+    const td = document.createElement("td");
+
+    const cell = row.data.find(c => c.ColumnName === colName);
+
+    if (!cell) {
+      td.textContent = "-";
+      tr.appendChild(td);
+      return;
+    }
+
+    const { value, type } = cell;
+
+    // ✅ Handle datetime safely
+    if (type === "time.Time") {
+      const cleaned = String(value).replace(/\s[A-Z]{2,5}$/, "");
+      const date = new Date(cleaned);
+
+      td.textContent = isNaN(date)
+        ? value
+        : new Intl.DateTimeFormat("en-GB", {
+            dateStyle: "medium",
+            timeStyle: "short"
+          }).format(date);
+
+      td.classList.add("date-cell");
+    } 
+    // ✅ Everything else
+    else {
+  // 🔗 Make ID clickable
+  if (colName === "id") {
+    const a = document.createElement("a");
+    a.href = `update_row.html?t=${encodeURIComponent(TABLE_NAME)}&id=${encodeURIComponent(value)}`;
+    a.textContent = value;
+    a.style.color = "#1976d2";
+    a.style.fontWeight = "600";
+    a.style.textDecoration = "none";
+
+    a.onmouseover = () => a.style.textDecoration = "underline";
+    a.onmouseout  = () => a.style.textDecoration = "none";
+
+    td.appendChild(a);
+  } else {
+    td.textContent = value;
+  }
+}
+
+    tr.appendChild(td);
+  });
+
+  bodyRow.appendChild(tr);
+});
+}
+
+// Init
+fetchTable();
+</script>
+</body>
+</html>

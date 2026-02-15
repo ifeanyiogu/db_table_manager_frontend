@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta http-equiv="X-UA-Compatible" content="ie=edge">
+    <title>Document</title>
+    <link rel="stylesheet" href="upd.css">
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>Update Row</h1>
+            <a href="home.html">Home</a>
+            
+        </div>
+        <div class="form-container">
+            
+        </div>
+        <div class="error"></div>
+    </div>
+    <script>
+        const URL = `https://db-table-manager.onrender.com`
+        const TOKEN = localStorage.getItem("token")
+        const searchParams = new URLSearchParams(window.location.search)
+        
+        
+        const id = searchParams.get("id")
+        const TABLE_NAME = searchParams.get("t")
+        
+        const ERROR = document.querySelector(".error")
+        const FORM_CONTAINER = document.querySelector(".form-container")
+        const HEADER = document.querySelector(".header")
+        
+        let UNCHANGED = []
+        
+        if(!id || !TABLE_NAME){
+            renderError("MISSING ROW ID OR TABLE_NAME")
+        }
+        
+        const DELETE_BTN = document.createElement("button")
+        DELETE_BTN.classList.add("delete")
+        DELETE_BTN.textContent = "DELETE"
+        DELETE_BTN.dataset.id = id
+        DELETE_BTN.addEventListener("click", (e) => {
+            const prompt = confirm("are sure to delete")
+            if (prompt){
+                deleteRow()
+            }
+        })
+        HEADER.appendChild(DELETE_BTN)
+        
+        
+        async function FetchData(){
+            const response = await fetch(`${URL}/data/${TABLE_NAME}/${id}`, {
+                headers: {
+                    "Authorization": `Bearer ${TOKEN}`
+                }
+            })
+            
+            const d = await response.json()
+            
+            if(!response.ok){
+                const error = d.error ? d.error : "server failure error"
+                if (error === "login failed") {
+                  window.location.href = "auth.html";
+                }
+                renderError(error)
+            }
+            
+            renderForm(d.data)
+            
+        }
+        
+        function deleteRow(){
+            fetch(`${URL}/rows/${TABLE_NAME}/${id}`, {
+                method: "DELETE",
+                headers: {
+                    "Authorization": `Bearer ${TOKEN}`
+                },
+            })
+            .then(async res => {
+                const data = await res.json()
+                if(!res.ok || data.error){
+                    if (data.error && data.error === "login failed") {
+                  window.location.href = "auth.html";
+                }
+                    throw new Error(data.error, "Failed try again")
+                
+                }else{
+                    renderError(data.message)
+                    history.back()
+                }
+                
+            })
+            .catch(err => renderError(err.message))
+        }
+        //render form 
+        function renderForm(data){
+            
+            FORM_CONTAINER.innerHTML = ''
+            
+            const form = document.createElement("form")
+            form.classList.add("form-body")
+            form.id = "form-id"
+            
+            data.forEach(dat => {
+                if(dat.ColumnName != "id" && dat.ColumnName != "created_at"){
+                    
+                    const label = document.createElement("label")
+                    label.classList.add("labels")
+                    const input = document.createElement("input")
+                    
+                    if (["int64", "int", "float64", "[]uint8"].includes(dat.type) && !isNaN(dat.value)){
+                        
+                        label.textContent = dat.ColumnName
+                        form.appendChild(label)
+                        
+                        input.type = "number"
+                        input.step = "any"
+                        input.name = dat.ColumnName
+                        input.value = dat.value
+                        
+                        form.appendChild(input)
+                        
+                        UNCHANGED.push({name:dat.ColumnName, value:`${dat.value}`})
+                    }
+                    
+                    else if (["boolean", "bool"].includes(dat.type)){
+                        
+                        label.textContent = dat.ColumnName
+                        form.appendChild(label)
+                        
+                        input.type = "checkbox"
+                        input.name = dat.ColumnName
+                        if (["yes", "true", true, "1", 1].includes(dat.value)){
+                            
+                            input.checked = true
+                            UNCHANGED.push({name:dat.ColumnName, value:`true`})
+                        }else{
+                            UNCHANGED.push({name:dat.ColumnName, value:`false`})
+                        }
+                        
+                        form.appendChild(input)
+                        
+                        
+                    }
+                    
+                    else if (dat.type === "time.Time" || dat.type.includes("timestamp")){
+                        
+                        label.textContent = dat.ColumnName
+                        form.appendChild(label)
+                        
+                        input.type = "datetime-local"
+                        input.name = dat.ColumnName
+                        
+                        input.value = formatDate(dat.value)
+                        
+                        form.appendChild(input)
+                        
+                        UNCHANGED.push({name:dat.ColumnName, value:new Date(formatDate(dat.value)).toISOString()})
+                        
+                    }
+                    else{
+                        
+                        label.textContent = dat.ColumnName
+                        form.appendChild(label)
+                        
+                        input.type = "text"
+                        input.name = dat.ColumnName
+                        
+                        input.value = dat.value
+                        
+                        form.appendChild(input)
+                        
+                        UNCHANGED.push({name:dat.ColumnName, value:`${dat.value}`})
+                    }
+                    
+                }
+            })
+            
+            const update_btn = document.createElement("button")
+            update_btn.type = "submit"
+            update_btn.textContent = "update"
+            
+            form.appendChild(update_btn)
+            
+            FORM_CONTAINER.appendChild(form)
+            
+            form.addEventListener("submit", (e) => {
+                e.preventDefault()
+                
+                updateRow()
+            })
+            
+        }
+        
+        function formatDate(input) {
+          // fix timezone: +0100 → +01:00
+          const normalized = input.replace(/\s[A-Z]{2,5}$/, "").replace(
+            /([+-]\d{2})(\d{2})/,
+            "$1:$2"
+          ).replace(" ", "T").replace(" ", "");
+          const d = new Date(normalized);
+
+          const pad = n => String(n).padStart(2, "0");
+          
+         
+
+          return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T` +
+             `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+        }
+
+        function renderError(err){
+            ERROR.textContent = err
+        }
+        
+         function updateRow(){
+            const data = collectValue()
+            
+            UNCHANGED.forEach(obj => {
+                data.forEach(obj2 => {
+                    if(obj.name === obj2.name){
+                        if(obj.value === obj2.value){
+                            const index = data.indexOf(obj2)
+                            data.splice(index, 1)
+                        }
+                    }
+                })
+            })
+            if(data.length < 1){
+                renderError("UNCHANGED")
+                return
+            }
+            
+            
+            const body = {
+                table_name: TABLE_NAME,
+                data: data
+            }
+            
+            fetch(`${URL}/rows/${id}`, {
+                method: "PUT",
+                headers: {
+                    "Authorization": `Bearer ${TOKEN}`,
+                    "Content-Type": "application/json"
+                },
+                body:JSON.stringify(body)
+            })
+            .then(async res => {
+                const data = await res.json()
+                if (!res.ok){
+                    const err = data.error ? data.error : "Something Went Wrong"
+                    renderError(err)
+                }
+                if(data.Message){
+                    renderError(data.Message)
+                    UNCHANGED = collectValue()
+                }
+                
+                //FetchData()
+            })
+            .catch(error => renderError(error.message))
+        }
+        
+        function collectValue(){
+            const FORM = document.querySelector(".form-body")
+            const INPUTS = FORM ? Array.from(FORM.querySelectorAll("input[name]")) : []
+            const data = INPUTS.map(input => {
+                const name = input.name 
+                let value = input.value
+                const type = input.type
+                
+                if(type == "datetime-local"){
+                    value = new Date(value).toISOString()
+                }
+                
+                if (type == "checkbox"){
+                    value = `${input.checked}`
+                }
+                
+                return {name: name, value: value, type: type}
+            })
+            return data
+        }
+    
+        FetchData()
+        
+    </script>
+</body>
+</html>

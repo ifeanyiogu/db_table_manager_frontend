@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Create Table</title>
+
+<style>
+  body {
+    font-family: system-ui, -apple-system, sans-serif;
+    background: #f4f7f6;
+    margin: 0;
+    padding: 30px;
+    color: #333;
+  }
+
+  .card {
+    max-width: 620px;
+    margin: auto;
+    background: white;
+    padding: 24px;
+    border-radius: 12px;
+    box-shadow: 0 10px 25px rgba(0,0,0,.08);
+  }
+
+  h2 {
+    margin-top: 0;
+    border-bottom: 2px solid #3b82f6;
+    padding-bottom: 8px;
+  }
+
+  label {
+    font-weight: 600;
+    display: block;
+    margin-top: 16px;
+    margin-bottom: 6px;
+  }
+
+  input, select {
+    width: 100%;
+    padding: 10px;
+    border-radius: 6px;
+    border: 1px solid #d1d5db;
+    font-size: 0.9rem;
+  }
+
+  input:focus, select:focus {
+    outline: none;
+    border-color: #3b82f6;
+  }
+
+  .column-row {
+    display: grid;
+    grid-template-columns: 2fr 1.2fr 1.2fr auto;
+    gap: 10px;
+    margin-top: 10px;
+    align-items: center;
+  }
+
+  .btn {
+    border: none;
+    border-radius: 6px;
+    padding: 10px 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .btn-add {
+    background: #16a34a;
+    color: white;
+    margin-top: 14px;
+  }
+
+  .btn-submit {
+    background: #2563eb;
+    color: white;
+    width: 100%;
+    margin-top: 24px;
+    font-size: 1rem;
+  }
+
+  .btn-remove {
+    background: #dc2626;
+    color: white;
+    padding: 6px 10px;
+  }
+
+  .nav {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+
+  .nav a {
+    text-decoration: none;
+    color: #2563eb;
+    font-weight: 500;
+  }
+
+  .nav a:hover {
+    text-decoration: underline;
+  }
+
+  .msg {
+    margin-top: 14px;
+    font-weight: 600;
+    text-align: center;
+  }
+
+  .error { color: #dc2626; }
+  .success { color: #16a34a; }
+</style>
+</head>
+
+<body>
+
+<div class="card">
+  <div class="nav">
+    <a href="home.html">← Home</a>
+  </div>
+
+  <h2>Create New Table</h2>
+
+  <label>Table Name</label>
+  <input id="tableName" placeholder="e.g. users_list" />
+
+  <label>Columns</label>
+  <div id="columns"></div>
+
+  <button class="btn btn-add" onclick="addColumn()">+ Add Column</button>
+  <button class="btn btn-submit" onclick="submitTable()">Create Table</button>
+
+  <div id="msg" class="msg"></div>
+</div>
+
+<script>
+const API = "https://db-table-manager.onrender.com/tables/create";
+const TOKEN = localStorage.getItem("token");
+
+if (!TOKEN) {
+  window.location.href = "auth.html";
+}
+
+function addColumn(name = "", type = "text", nullable = "NO") {
+  const row = document.createElement("div");
+  row.className = "column-row";
+
+  row.innerHTML = `
+    <input placeholder="column_name" value="${name}" class="col-name"/>
+    <select class="col-type">
+      <option value="text">Text</option>
+      <option value="int">Integer</option>
+      <option value="bool">Boolean</option>
+      <option value="decimal">Float</option>
+      <option value="datetime">Datetime</option>
+    </select>
+    <select class="col-null">
+      <option value="NO">Not Null</option>
+      <option value="">Nullable</option>
+    </select>
+    <button class="btn btn-remove" title="Remove">✕</button>
+  `;
+
+  row.querySelector(".col-type").value = type;
+  row.querySelector(".col-null").value = nullable;
+
+  row.querySelector(".btn-remove").onclick = () => row.remove();
+
+  document.getElementById("columns").appendChild(row);
+}
+
+// default column
+addColumn();
+
+async function submitTable() {
+  const msg = document.getElementById("msg");
+  msg.textContent = "";
+  msg.className = "msg";
+
+  const name = document.getElementById("tableName").value.trim();
+  if (!name) {
+    msg.textContent = "Table name is required";
+    msg.classList.add("error");
+    return;
+  }
+
+  const rows = document.querySelectorAll(".column-row");
+  if (!rows.length) {
+    msg.textContent = "Add at least one column";
+    msg.classList.add("error");
+    return;
+  }
+
+  const columns = [];
+
+  for (const row of rows) {
+    const colName = row.querySelector(".col-name").value.trim();
+    if (!colName) {
+      msg.textContent = "Column name cannot be empty";
+      msg.classList.add("error");
+      return;
+    }
+
+    columns.push({
+      name: colName,
+      data_type: row.querySelector(".col-type").value,
+      nullable: row.querySelector(".col-null").value
+    });
+  }
+
+  try {
+    const res = await fetch(API, {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${TOKEN}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ name, columns })
+    });
+
+    const json = await res.json();
+
+    if (!res.ok || json.error) {
+        if (json.error && json.error === "login failed") {
+          window.location.href = "auth.html";
+        }
+      throw new Error(json.error || "Create failed");
+    }
+
+    msg.textContent = "✅ Table created successfully";
+    msg.classList.add("success");
+
+    setTimeout(() => {
+      window.location.href = "home.html";
+    }, 800);
+
+  } catch (err) {
+    msg.textContent = err.message;
+    msg.classList.add("error");
+  }
+}
+</script>
+
+</body>
+</html>

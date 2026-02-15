@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Modern Auth System</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary: #4f46e5;
+            --primary-hover: #4338ca;
+            --bg-gradient: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            --error: #ef4444;
+            --success: #10b981;
+            --text-main: #1f2937;
+            --text-muted: #6b7280;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', sans-serif; }
+
+        body {
+            background: var(--bg-gradient);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        .auth-container {
+            background: #ffffff;
+            width: 100%;
+            max-width: 420px;
+            padding: 2.5rem;
+            border-radius: 20px;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+            transition: transform 0.3s ease;
+        }
+
+        h2 { color: var(--text-main); text-align: center; margin-bottom: 0.5rem; font-size: 1.8rem; }
+        p.subtitle { text-align: center; color: var(--text-muted); margin-bottom: 2rem; font-size: 0.9rem; }
+
+        .input-group { margin-bottom: 1.25rem; position: relative; }
+        
+        label { 
+            display: block; font-size: 0.85rem; font-weight: 600; 
+            color: var(--text-main); margin-bottom: 0.5rem; 
+        }
+
+        input { 
+            width: 100%; padding: 0.8rem 1rem; border: 2px solid #e5e7eb; 
+            border-radius: 10px; font-size: 1rem; transition: all 0.2s;
+            outline: none;
+        }
+
+        input:focus { border-color: var(--primary); box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.1); }
+
+        .password-wrapper { position: relative; }
+        .toggle-pwd {
+            position: absolute; right: 12px; top: 50%; transform: translateY(-50%);
+            background: none; border: none; color: var(--text-muted);
+            cursor: pointer; font-size: 0.75rem; font-weight: 600; width: auto; padding: 0;
+        }
+
+        button.main-btn {
+            width: 100%; background-color: var(--primary); color: white; padding: 0.8rem;
+            border: none; border-radius: 10px; font-size: 1rem; font-weight: 600; 
+            cursor: pointer; transition: all 0.2s; margin-top: 1rem;
+        }
+
+        button.main-btn:hover { background-color: var(--primary-hover); transform: translateY(-1px); }
+        button.main-btn:active { transform: translateY(0); }
+        button.main-btn:disabled { background-color: #9ca3af; cursor: not-allowed; transform: none; }
+
+        .switch-mode { text-align: center; margin-top: 1.5rem; font-size: 0.9rem; color: var(--text-muted); }
+        .switch-mode a { color: var(--primary); text-decoration: none; font-weight: 600; }
+        .switch-mode a:hover { text-decoration: underline; }
+
+        #status-msg {
+            margin-top: 1.5rem; padding: 0.75rem; border-radius: 8px;
+            font-size: 0.875rem; display: none; text-align: center;
+            animation: slideIn 0.3s ease;
+        }
+
+        @keyframes slideIn {
+            from { opacity: 0; transform: translateY(-10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .msg-error { background: #fef2f2; color: var(--error); border: 1px solid #fee2e2; }
+        .msg-success { background: #ecfdf5; color: var(--success); border: 1px solid #d1fae5; }
+    </style>
+</head>
+<body>
+
+    <div class="auth-container">
+        <h2 id="title">Welcome Back</h2>
+        <p class="subtitle" id="subtitle">Please enter your details to sign in.</p>
+        
+        <form id="auth-form" onsubmit="handleFormSubmit(event)">
+            <div class="input-group">
+                <label for="username">Username</label>
+                <input type="text" id="username" placeholder="johndoe" required autocomplete="username">
+            </div>
+
+            <div class="input-group">
+                <label for="password">Password</label>
+                <div class="password-wrapper">
+                    <input type="password" id="password" placeholder="••••••••" required autocomplete="current-password">
+                    <button type="button" class="toggle-pwd" onclick="togglePasswordVisibility()">SHOW</button>
+                </div>
+            </div>
+
+            <button type="submit" class="main-btn" id="submit-btn">Sign In</button>
+        </form>
+
+        <div class="switch-mode">
+            <span id="hint-text">Don't have an account?</span>
+            <a href="javascript:void(0)" onclick="toggleMode()" id="toggle-link">Register</a>
+        </div>
+
+        <div id="status-msg"></div>
+    </div>
+
+    <script>
+        let isLogin = true;
+        const apiBase = "https://db-table-manager.onrender.com/users";
+
+        function togglePasswordVisibility() {
+            const pwdInput = document.getElementById('password');
+            const btn = event.target;
+            const isPwd = pwdInput.type === 'password';
+            pwdInput.type = isPwd ? 'text' : 'password';
+            btn.innerText = isPwd ? 'HIDE' : 'SHOW';
+        }
+
+        function toggleMode() {
+            isLogin = !isLogin;
+            const title = document.getElementById('title');
+            const subtitle = document.getElementById('subtitle');
+            const submitBtn = document.getElementById('submit-btn');
+            const hintText = document.getElementById('hint-text');
+            const toggleLink = document.getElementById('toggle-link');
+
+            title.innerText = isLogin ? 'Welcome Back' : 'Create Account';
+            subtitle.innerText = isLogin ? 'Please enter your details to sign in.' : 'Join us today! It only takes a minute.';
+            submitBtn.innerText = isLogin ? 'Sign In' : 'Create Account';
+            hintText.innerText = isLogin ? "Don't have an account?" : "Already have an account?";
+            toggleLink.innerText = isLogin ? 'Register' : 'Login';
+            
+            document.getElementById('status-msg').style.display = 'none';
+            document.getElementById('auth-form').reset();
+        }
+
+        async function handleFormSubmit(e) {
+            e.preventDefault(); // Prevents page reload
+            
+            const username = document.getElementById('username').value.trim();
+            const password = document.getElementById('password').value;
+            const btn = document.getElementById('submit-btn');
+
+            if (password.length < 6 && !isLogin) {
+                showStatus("Password must be at least 6 characters", "msg-error");
+                return;
+            }
+
+            const url = isLogin ? `${apiBase}/login` : `${apiBase}/reg`;
+            
+            try {
+                setLoading(true);
+
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, password })
+                });
+
+                const data = await response.json();
+
+                if (response.ok) {
+                    showStatus("Success! Redirecting...", "msg-success");
+                    localStorage.setItem("token", data.token);
+                    localStorage.setItem("user", data.name);
+                    setTimeout(() => window.location.href = 'home.html', 1200);
+                } else {
+                    showStatus(data.error || "Something went wrong. Please try again.", "msg-error");
+                }
+            } catch (err) {
+                showStatus("Unable to connect to server. Check your connection.", "msg-error");
+            } finally {
+                setLoading(false);
+            }
+        }
+
+        function setLoading(isLoading) {
+            const btn = document.getElementById('submit-btn');
+            btn.disabled = isLoading;
+            btn.innerText = isLoading ? "Processing..." : (isLogin ? 'Sign In' : 'Create Account');
+        }
+
+        function showStatus(msg, className) {
+            const statusBox = document.getElementById('status-msg');
+            statusBox.innerText = msg;
+            statusBox.className = className;
+            statusBox.style.display = 'block';
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Insert Row</title>
+
+<style>
+  body {
+    font-family: system-ui, sans-serif;
+    background: linear-gradient(135deg, #eef2ff, #f4f7f6);
+    padding: 30px;
+  }
+
+  .card {
+    max-width: 680px;
+    margin: auto;
+    background: white;
+    padding: 26px;
+    border-radius: 14px;
+    box-shadow: 0 14px 35px rgba(0,0,0,.1);
+  }
+
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+
+  h2 { margin:0; font-size:1.25rem; }
+
+  .actions { display: flex; gap: 8px; }
+
+  .nav-btn {
+    padding: 8px 12px;
+    border-radius: 8px;
+    border: none;
+    font-weight: 600;
+    cursor: pointer;
+    background: #e5e7eb;
+  }
+
+  .nav-btn:hover { background: #d1d5db; }
+
+  label { font-weight:600; margin-top:14px; display:block; }
+
+  input, select { width:100%; padding:10px; margin-top:6px; border-radius:8px; border:1px solid #d1d5db; font-size:.95rem; }
+
+  input:focus, select:focus { outline:none; border-color:#3b82f6; box-shadow:0 0 0 2px rgba(59,130,246,.15); }
+
+  .field { margin-bottom:14px; }
+
+  .submit {
+    background: #2563eb; color:white; width:100%; margin-top:20px;
+    padding:14px; border-radius:10px; border:none; font-weight:700; cursor:pointer; font-size:1rem;
+  }
+
+  .submit:hover { background:#1e4fd8; }
+  .submit:disabled { opacity:.6; cursor:not-allowed; }
+
+  .msg { margin-top:18px; text-align:center; font-weight:600; }
+  .error { color:#dc2626; }
+  .success { color:#16a34a; }
+  
+  /* Toggle switch */
+.switch {
+  position: relative;
+  display: inline-block;
+  width: 50px;
+  height: 28px;
+  margin-top: 6px;
+}
+
+.switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.slider {
+  position: absolute;
+  cursor: pointer;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background-color: #ccc;
+  transition: 0.4s;
+  border-radius: 34px;
+}
+
+.slider:before {
+  position: absolute;
+  content: "";
+  height: 20px;
+  width: 20px;
+  left: 4px;
+  bottom: 4px;
+  background-color: white;
+  transition: 0.4s;
+  border-radius: 50%;
+}
+
+.switch input:checked + .slider {
+  background-color: #2563eb;
+}
+
+.switch input:checked + .slider:before {
+  transform: translateX(22px);
+}
+</style>
+</head>
+<body>
+
+<div class="card">
+  <div class="header">
+    <h2 id="title">Insert Row</h2>
+    <div class="actions">
+      <button class="nav-btn" onclick="goBack()">← Back</button>
+      <button class="nav-btn" onclick="goHome()">🏠 Home</button>
+    </div>
+  </div>
+
+  <div id="fields"></div>
+
+  <button id="submitBtn" class="submit" onclick="submitRow()">Insert Row</button>
+  <div id="msg" class="msg"></div>
+</div>
+
+<script>
+const TOKEN = localStorage.getItem("token");
+if (!TOKEN) window.location.href = "auth.html";
+
+const API_INSERT = "https://db-table-manager.onrender.com/rows";
+const API_COLUMNS = "https://db-table-manager.onrender.com/columns/get";
+
+const params = new URLSearchParams(window.location.search);
+const tableName = params.get("t");
+
+const msg = document.getElementById("msg");
+const submitBtn = document.getElementById("submitBtn");
+
+if (!tableName) {
+  msg.textContent = "Missing table name in URL (?t=table)";
+  msg.classList.add("error");
+  throw new Error("Missing table");
+}
+
+document.getElementById("title").textContent = `Insert Row → ${tableName}`;
+
+function goBack() { history.back(); }
+function goHome() { window.location.href = "home.html"; }
+
+async function fetchColumns() {
+  try {
+    const res = await fetch(`${API_COLUMNS}/${encodeURIComponent(tableName)}`, {
+      headers: { Authorization: `Bearer ${TOKEN}` }
+    });
+    const json = await res.json();
+    if (!res.ok || json.error) {
+        if (json.error && json.error === "login failed") {
+          window.location.href = "auth.html";
+        }
+        throw new Error(json.error || "Failed to load columns");
+        
+    }
+    renderFields(json.data);
+  } catch (err) {
+    msg.textContent = err.message;
+    msg.classList.add("error");
+  }
+}
+
+function renderFields(columns) {
+  const container = document.getElementById("fields");
+  container.innerHTML = "";
+
+  columns.forEach(col => {
+    const def = col.default || "";
+    if (col.name === "t_id" || def.includes("nextval") || def.includes("now()")) return;
+
+    const field = document.createElement("div");
+    field.className = "field";
+    field.innerHTML = `<label>${col.name} (${col.data_type})</label>`;
+
+    let input;
+    const type = col.data_type.toLowerCase();
+
+    if (type === "boolean") {
+      // Create toggle switch
+      input = document.createElement("label");
+      input.className = "switch";
+      input.innerHTML = `
+        <input type="checkbox" data-column="${col.name}">
+        <span class="slider round"></span>
+      `;
+    } else if (["integer","numeric","float","double","real"].includes(type)) {
+      input = document.createElement("input");
+      input.type = "number";
+      input.dataset.column = col.name;
+    } else if (["datetime","timestamp","timestamptz","time", "timestamp with time zone"].includes(type)) {
+      input = document.createElement("input");
+      input.type = "datetime-local";
+      input.dataset.column = col.name;
+    } else {
+      input = document.createElement("input");
+      input.type = "text";
+      input.dataset.column = col.name;
+    }
+
+    if (col.nullable === "NO" && input.tagName === "INPUT") input.required = true;
+
+    field.appendChild(input);
+    container.appendChild(field);
+  });
+}
+
+async function submitRow() {
+  msg.textContent = "";
+  msg.className = "msg";
+  submitBtn.disabled = true;
+
+  const fields = document.querySelectorAll("#fields .field");
+  const data = [];
+
+  for (const field of fields) {
+    const input = field.querySelector("input");
+
+    if (!input) continue;
+
+    let value;
+
+    // Handle toggle switch (boolean checkbox)
+    if (input.type === "checkbox") {
+      value = input.checked ? "true" : "false";
+      data.push({ name: input.dataset.column, value });
+      continue;
+    }
+
+    // Handle normal input (text, number, datetime)
+    value = input.value.trim();
+
+    if (input.required && !value) {
+      msg.textContent = `Field "${input.dataset.column}" is required`;
+      msg.classList.add("error");
+      submitBtn.disabled = false;
+      return;
+    }
+
+    // Convert datetime-local or time to ISO 8601
+    if ((input.type === "datetime-local" || input.type === "time") && value) {
+      const localDate = new Date(value);
+      value = localDate.toISOString();
+    }
+
+    if (value) data.push({ name: input.dataset.column, value });
+  }
+
+  if (!data.length) {
+    msg.textContent = "Nothing to insert";
+    msg.classList.add("error");
+    submitBtn.disabled = false;
+    return;
+  }
+
+  // Send to API
+  try {
+    const res = await fetch(API_INSERT, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ table_name: tableName, data })
+    });
+
+    const json = await res.json();
+
+    if (!res.ok || json.error){
+        if (json.error && json.error === "login failed") {
+          window.location.href = "auth.html";
+        }
+        throw new Error(json.error || "Insert failed");
+        
+    }
+
+    msg.textContent = `✅ Row created (id: ${json.id})`;
+    msg.classList.add("success");
+
+    // Clear form including toggle switches
+    document.querySelectorAll("#fields input").forEach(i => {
+      if (i.type === "checkbox") i.checked = false;
+      else i.value = "";
+    });
+
+  } catch (err) {
+    msg.textContent = err.message;
+    msg.classList.add("error");
+  } finally {
+    submitBtn.disabled = false;
+  }
+}
+
+fetchColumns();
+</script>
+</body>
+</html>
